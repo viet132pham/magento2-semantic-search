@@ -13,6 +13,7 @@ use Magento\Framework\Serialize\Serializer\Json;
 use Viet\SemanticSearch\Helper\Config;
 use Psr\Log\LoggerInterface;
 use Magento\Framework\Exception\LocalizedException;
+use Viet\SemanticSearch\Model\Config\Source\SearchMode;
 
 class SemanticSearchService
 {
@@ -85,7 +86,8 @@ class SemanticSearchService
             // Prepare request data
             $requestData = [
                 'query' => $query,
-                'max_results' => $maxResults
+                'max_results' => $maxResults,
+                'mode' => $this->config->getSearchMode($storeId) ?: SearchMode::SEMANTIC_ONLY,
             ];
             
             // Only include store_id if it's not null
@@ -93,11 +95,6 @@ class SemanticSearchService
                 $requestData['store_id'] = $storeId;
             }
 
-            $this->logger->info('Semantic Search Request', [
-                'query' => $query,
-                'api_url' => $apiUrl,
-                'request_data' => $requestData
-            ]);
 
             // Make API request
             $this->curl->post($apiUrl . '/semantic-search', $this->json->serialize($requestData));
@@ -105,10 +102,6 @@ class SemanticSearchService
             $responseCode = $this->curl->getStatus();
             $responseBody = $this->curl->getBody();
 
-            $this->logger->info('Semantic Search Response', [
-                'status_code' => $responseCode,
-                'response_body' => $responseBody
-            ]);
 
             if ($responseCode !== 200) {
                 throw new LocalizedException(
@@ -122,7 +115,13 @@ class SemanticSearchService
                 throw new LocalizedException(__('Invalid API response format.'));
             }
 
-            return $response['product_ids'];
+            // Only positive integer IDs are accepted from the service (they end up in SQL).
+            $productIds = array_filter(
+                array_map('intval', $response['product_ids']),
+                static fn (int $id): bool => $id > 0
+            );
+
+            return array_values(array_unique($productIds));
 
         } catch (\Exception $e) {
             $this->logger->error('Semantic Search Error', [
@@ -139,36 +138,6 @@ class SemanticSearchService
             throw new LocalizedException(
                 __('Semantic search failed: %1', $e->getMessage())
             );
-        }
-    }
-
-    /**
-     * Check if API is available
-     *
-     * @param int|null $storeId
-     * @return bool
-     */
-    public function isApiAvailable($storeId = null)
-    {
-        if (!$this->config->isEnabled($storeId)) {
-            return false;
-        }
-
-        $apiUrl = $this->config->getApiUrl($storeId);
-        if (empty($apiUrl)) {
-            return false;
-        }
-
-        try {
-            $this->curl->setTimeout(5);
-            $this->curl->get($apiUrl . '/health');
-            return $this->curl->getStatus() === 200;
-        } catch (\Exception $e) {
-            $this->logger->warning('API health check failed', [
-                'message' => $e->getMessage(),
-                'api_url' => $apiUrl
-            ]);
-            return false;
         }
     }
 }

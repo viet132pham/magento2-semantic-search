@@ -10,166 +10,125 @@ declare(strict_types=1);
 namespace Viet\SemanticSearch\Plugin;
 
 use Magento\Catalog\Model\Layer\Search as SearchLayer;
-use Magento\CatalogSearch\Model\ResourceModel\Fulltext\Collection as FulltextCollection;
+use Magento\Catalog\Model\ResourceModel\Product\Collection as ProductCollection;
 use Magento\Catalog\Model\ResourceModel\Product\CollectionFactory;
-use Viet\SemanticSearch\Service\SemanticSearchService;
-use Viet\SemanticSearch\Helper\Config;
+use Magento\Framework\App\RequestInterface;
+use Magento\Framework\DB\Sql\ExpressionFactory;
+use Magento\Search\Model\QueryFactory;
 use Psr\Log\LoggerInterface;
+use Viet\SemanticSearch\Helper\Config;
+use Viet\SemanticSearch\Service\SemanticSearchService;
 
+/**
+ * Replaces the search results collection with products returned by the semantic search service
+ */
 class SearchLayerPlugin
 {
-    /**
-     * @var SemanticSearchService
-     */
-    private $semanticSearchService;
-
-    /**
-     * @var Config
-     */
-    private $config;
-
-    /**
-     * @var LoggerInterface
-     */
-    private $logger;
-
-    /**
-     * @var CollectionFactory
-     */
-    private $collectionFactory;
-
     /**
      * @param SemanticSearchService $semanticSearchService
      * @param Config $config
      * @param LoggerInterface $logger
      * @param CollectionFactory $collectionFactory
+     * @param RequestInterface $request
+     * @param QueryFactory $queryFactory
+     * @param ExpressionFactory $expressionFactory
      */
     public function __construct(
-        SemanticSearchService $semanticSearchService,
-        Config $config,
-        LoggerInterface $logger,
-        CollectionFactory $collectionFactory
+        private readonly SemanticSearchService $semanticSearchService,
+        private readonly Config $config,
+        private readonly LoggerInterface $logger,
+        private readonly CollectionFactory $collectionFactory,
+        private readonly RequestInterface $request,
+        private readonly QueryFactory $queryFactory,
+        private readonly ExpressionFactory $expressionFactory,
     ) {
-        $this->semanticSearchService = $semanticSearchService;
-        $this->config = $config;
-        $this->logger = $logger;
-        $this->collectionFactory = $collectionFactory;
     }
 
     /**
-     * Apply semantic search to search layer collection by creating a new filtered collection
+     * Use semantic results when the module is enabled; fall back to the default collection otherwise
+     *
+     * The service is called directly (no separate health check): when it fails or returns nothing,
+     * the default search collection is returned.
      *
      * @param SearchLayer $subject
      * @param callable $proceed
-     * @return FulltextCollection
+     * @return ProductCollection
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
     public function aroundGetProductCollection(SearchLayer $subject, callable $proceed)
     {
-        $this->logger->info('SearchLayerPlugin: aroundGetProductCollection called');
-
-        // Check if semantic search should be applied
-        if (!$this->config->isEnabled() || !$this->semanticSearchService->isApiAvailable()) {
-            return $proceed();
-        }
-
-        // Get search query
-        $query = $this->getSearchQuery();
-        if (empty($query)) {
-            $this->logger->info('SearchLayerPlugin: No search query found');
-            return $proceed();
-        }
-
-        $this->logger->info('SearchLayerPlugin: Applying semantic search for query: ' . $query);
-
-        // Get the original collection to copy its properties
         $originalCollection = $proceed();
+        $storeId = (int) $originalCollection->getStoreId();
 
-        try {
-            // Get semantic search results
-            $storeId = $originalCollection->getStoreId();
-            $productIds = $this->semanticSearchService->search($query, $storeId);
-
-            if (empty($productIds)) {
-                $this->logger->info('SearchLayerPlugin: No semantic results found');
-                return $originalCollection;
-            }
-
-            $this->logger->info('SearchLayerPlugin: Found product IDs: ' . json_encode($productIds));
-
-            // Create a fresh product collection 
-            $semanticCollection = $this->collectionFactory->create();
-            
-            // Copy essential properties from original collection
-            $semanticCollection->setStoreId($storeId);
-            
-            // Add product attribute data
-            $semanticCollection->addAttributeToSelect('*');
-            
-            // Filter by semantic product IDs
-            $semanticCollection->addFieldToFilter('entity_id', ['in' => $productIds]);
-            
-            // Add basic visibility and status filters
-            $semanticCollection->addFieldToFilter('visibility', ['in' => [2, 3, 4]]);
-            $semanticCollection->addFieldToFilter('status', 1);
-            
-            // Add stock status filter
-            $semanticCollection->joinField(
-                'stock_status',
-                'cataloginventory_stock_status',
-                'stock_status',
-                'product_id=entity_id',
-                'stock_status=1'
-            );
-            
-            // Apply proper ordering based on semantic relevance
-            $orderCase = 'CASE e.entity_id ';
-            foreach ($productIds as $index => $productId) {
-                $orderCase .= 'WHEN ' . $productId . ' THEN ' . $index . ' ';
-            }
-            $orderCase .= 'END';
-            $semanticCollection->getSelect()->order(new \Zend_Db_Expr($orderCase));
-
-            $this->logger->info('SearchLayerPlugin: Created semantic collection with ' . count($productIds) . ' products');
-
-            return $semanticCollection;
-
-        } catch (\Exception $e) {
-            $this->logger->error('SearchLayerPlugin error: ' . $e->getMessage());
-            // Return original collection if semantic search fails
+        if (!$this->config->isEnabled($storeId)) {
             return $originalCollection;
         }
+
+        $query = $this->getSearchQuery();
+        if ($query === '') {
+            return $originalCollection;
+        }
+
+        try {
+            $productIds = $this->semanticSearchService->search($query, $storeId);
+        } catch (\Exception $e) {
+            $this->logger->error('Semantic search failed, using default search', ['exception' => $e]);
+
+            return $originalCollection;
+        }
+
+        if (!$productIds) {
+            return $originalCollection;
+        }
+
+        return $this->createSemanticCollection($productIds, $storeId);
     }
 
+    /**
+     * Build a product collection limited to the given IDs, keeping their semantic order
+     *
+     * @param int[] $productIds
+     * @param int $storeId
+     * @return ProductCollection
+     */
+    private function createSemanticCollection(array $productIds, int $storeId): ProductCollection
+    {
+        $collection = $this->collectionFactory->create();
+        $collection->setStoreId($storeId);
+        $collection->addAttributeToSelect('*');
+        $collection->addFieldToFilter('entity_id', ['in' => $productIds]);
+        $collection->addFieldToFilter('visibility', ['in' => [2, 3, 4]]);
+        $collection->addFieldToFilter('status', 1);
+        $collection->joinField(
+            'stock_status',
+            'cataloginventory_stock_status',
+            'stock_status',
+            'product_id=entity_id',
+            'stock_status=1'
+        );
 
+        // IDs are integers (cast in SemanticSearchService), so FIELD() is safe to build here.
+        $collection->getSelect()->order(
+            $this->expressionFactory->create([
+                'expression' => 'FIELD(e.entity_id, ' . implode(',', array_map('intval', $productIds)) . ')',
+            ])
+        );
+
+        return $collection;
+    }
 
     /**
-     * Get search query from request
+     * Get the search text from the request or the current search query
      *
-     * @return string|null
+     * @return string
      */
-    private function getSearchQuery()
+    private function getSearchQuery(): string
     {
-        $objectManager = \Magento\Framework\App\ObjectManager::getInstance();
-        $request = $objectManager->get(\Magento\Framework\App\RequestInterface::class);
-        
-        // Try 'q' parameter (standard search)
-        $query = $request->getParam('q');
-        if (!empty($query)) {
+        $query = trim((string) $this->request->getParam('q', ''));
+        if ($query !== '') {
             return $query;
         }
 
-        // Try query factory
-        try {
-            $queryFactory = $objectManager->get(\Magento\Search\Model\QueryFactory::class);
-            $queryModel = $queryFactory->get();
-            $queryText = $queryModel->getQueryText();
-            if (!empty($queryText)) {
-                return $queryText;
-            }
-        } catch (\Exception $e) {
-            // Continue
-        }
-
-        return null;
+        return trim((string) $this->queryFactory->get()->getQueryText());
     }
 }

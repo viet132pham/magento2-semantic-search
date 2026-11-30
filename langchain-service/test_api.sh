@@ -97,6 +97,14 @@ test_endpoint "Semantic Search (Features)" "POST" "/semantic-search" '{
     "max_results": 3
 }'
 
+# 7b. Test hybrid mode (k-NN + BM25)
+test_endpoint "Hybrid Search" "POST" "/semantic-search" '{
+    "query": "smartphone with good camera",
+    "max_results": 5,
+    "store_id": 1,
+    "mode": "hybrid"
+}'
+
 # 8. Bulk indexing test
 test_endpoint "Bulk Index Products" "POST" "/product/bulk-index" '{
     "products": [

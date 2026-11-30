@@ -1,0 +1,23 @@
+{
+    "name": "viet/module-semantic-search",
+    "description": "Natural-language product search for Magento 2: semantic and hybrid (BM25 + vector) search through an external embedding service.",
+    "type": "magento2-module",
+    "license": "MIT",
+    "require": {
+        "php": "~8.1.0||~8.2.0||~8.3.0",
+        "magento/framework": "*",
+        "magento/module-catalog": "*",
+        "magento/module-catalog-search": "*",
+        "magento/module-search": "*",
+        "magento/module-open-search": "*",
+        "magento/module-store": "*"
+    },
+    "autoload": {
+        "files": [
+            "registration.php"
+        ],
+        "psr-4": {
+            "Viet\\SemanticSearch\\": ""
+        }
+    }
+}

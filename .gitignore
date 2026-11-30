@@ -1,0 +1,9 @@
+# Embedding models are downloaded on first start
+langchain-service/models/
+*.log
+__pycache__/
+*.pyc
+.venv/
+.env
+.idea/
+.vscode/

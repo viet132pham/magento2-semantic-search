@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Dependency Injection Configuration
+ *
+ * @category    Viet
+ * @package     Viet_SemanticSearch
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    
+    <!-- Plugin for search result collection - REMOVED as redundant with SearchLayerPlugin -->
+
+    <!-- Plugin for frontend search layer -->
+    <type name="Magento\Catalog\Model\Layer\Search">
+        <plugin name="semantic_search_layer" 
+                type="Viet\SemanticSearch\Plugin\SearchLayerPlugin" 
+                sortOrder="10" 
+                disabled="false"/>
+    </type>
+
+    <!-- Virtual type for semantic search adapter -->
+    <virtualType name="semanticSearchAdapter" type="Viet\SemanticSearch\Model\Adapter\SemanticAdapter">
+        <arguments>
+            <argument name="semanticSearchService" xsi:type="object">Viet\SemanticSearch\Service\SemanticSearchService</argument>
+            <argument name="config" xsi:type="object">Viet\SemanticSearch\Helper\Config</argument>
+            <argument name="logger" xsi:type="object">Psr\Log\LoggerInterface</argument>
+        </arguments>
+    </virtualType>
+
+    <!-- Preference for semantic search service -->
+    <preference for="Viet\SemanticSearch\Service\SemanticSearchServiceInterface" 
+                type="Viet\SemanticSearch\Service\SemanticSearchService"/>
+
+    <!-- Console Commands -->
+    <type name="Magento\Framework\Console\CommandList">
+        <arguments>
+            <argument name="commands" xsi:type="array">
+                <item name="semantic_search_product_sync" xsi:type="object">Viet\SemanticSearch\Console\Command\ProductSyncCommand</item>
+            </argument>
+        </arguments>
+    </type>
+
+</config>

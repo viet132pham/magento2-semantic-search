@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Semantic Search Module Configuration
+ *
+ * @category    Viet
+ * @package     Viet_SemanticSearch
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Module/etc/module.xsd">
+    <module name="Viet_SemanticSearch" setup_version="1.0.0">
+        <sequence>
+            <module name="Magento_Catalog"/>
+            <module name="Magento_CatalogSearch"/>
+            <module name="Magento_Search"/>
+        </sequence>
+    </module>
+</config>

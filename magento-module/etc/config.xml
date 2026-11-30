@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Default Configuration Values
+ *
+ * @category    Vendor
+ * @package     Viet_SemanticSearch
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Store:etc/config.xsd">
+    <default>
+        <semantic_search>
+            <general>
+                <enabled>0</enabled>
+                <search_mode>semantic_only</search_mode>
+                <api_url>http://localhost:8001</api_url>
+                <api_timeout>10</api_timeout>
+                <max_results>50</max_results>
+                <fallback_to_default>1</fallback_to_default>
+            </general>
+        </semantic_search>
+    </default>
+</config>
